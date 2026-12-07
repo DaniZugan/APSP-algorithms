@@ -315,6 +315,13 @@ double* RunTest(float** graph, int n, AlgorithmFP* algs, int* mStar)
 // algorithm does not measure it or did not finish).
 double* RunTestWithLimit(float** graph, int n, AlgorithmFP* algs, int* mStar, double limit)
 {
+	return RunTestWithStatus(graph, n, algs, mStar, limit, NULL);
+}
+
+// RunTestWithLimit that also stores the status of every algorithm in status[i] (if status is not NULL).
+// The reference (algorithm 0) is not checked; if it does not finish, the others get RUN_OK without a check.
+double* RunTestWithStatus(float** graph, int n, AlgorithmFP* algs, int* mStar, double limit, RunStatus* status_out)
+{
 	int size = 0;
 	for (int i=0; algs[i] != NULL; i++) {
 		size++;
@@ -335,6 +342,7 @@ double* RunTestWithLimit(float** graph, int n, AlgorithmFP* algs, int* mStar, do
 	}
 	else
 		printf("Cannot allocate the reference matrix\n");
+	if (status_out != NULL) status_out[0] = status;
 
 	if (status == RUN_OK)
 	{
@@ -370,6 +378,7 @@ double* RunTestWithLimit(float** graph, int n, AlgorithmFP* algs, int* mStar, do
 		status = RunAlgorithmTimed(graph, n, algs[i], limit, &(results[i]),
 								   ref ? compareWithReference : NULL, ref, NULL, &errors);
 		results[size + i] = LastStepTime;
+		if (status_out != NULL) status_out[i] = status;
 		if (status == RUN_WRONG)
 			printf("Algorithm %d: WRONG, %d entries differ from the reference\n", i, errors);
 		else if (status != RUN_OK)

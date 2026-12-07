@@ -10,13 +10,10 @@
 #define SNAP_FOLDER "../SNAP-graphs"
 #define SNAP_CSV "../results/SNAP_data.csv"
 
-// Graphs with more vertices are skipped: graph, W and last take ~12*n^2 bytes (n = 20000 -> 4.8 GB,
-// n = 27770 (Cit-HepTh) -> 9.3 GB, which swaps on an 8 GB machine). Above ~46000 vertices n*n overflows
+// Graphs with more vertices are skipped: graph, W and last take ~12*n^2 bytes, plus 4*n^2 for the Tree reference (n = 20000 -> 6.4 GB,
+// n = 27770 (Cit-HepTh) -> 12.3 GB, which swaps on an 8 GB machine). Above ~46000 vertices n*n overflows
 // int in the SCC algorithms (InitAdjList), so the limit must stay below that.
 #define SNAP_MAX_NODES 46000
-
-// Number of random source rows checked with Dijkstra for every algorithm, 0 checks all rows
-#define SNAP_CHECK_ROWS 0
 
 // 1: bitcoin graphs (file name contains "bitcoin") use their trust ratings as weights,
 // rating -10 -> weight 1, rating 10 -> weight 0, linear in between. 0: random weights as for the other graphs.
@@ -290,144 +287,10 @@ static Graf ReadSnapGraph(const char* filename, int maxNodes, int* skippedNodes)
     return graf;
 }
 
-// Graph in compressed sparse row form, used by the Dijkstra check
-typedef struct {
-    int n;
-    int* start;     // edges of u are adj[start[u] .. start[u+1])
-    int* adj;
-    float* w;
-} CSR;
-
-static CSR toCSR(float** graph, int n)
-{
-    CSR g;
-    g.n = n;
-    g.start = calloc((size_t)n + 1, sizeof(int));
-    int m = 0;
-    for (int u = 0; u < n; ++u) {
-        g.start[u] = m;
-        for (int v = 0; v < n; ++v)
-            if (u != v && isfinite(graph[u][v])) m++;
-    }
-    g.start[n] = m;
-    g.adj = malloc(((size_t)m + 1) * sizeof(int));
-    g.w = malloc(((size_t)m + 1) * sizeof(float));
-    for (int u = 0; u < n; ++u) {
-        int e = g.start[u];
-        for (int v = 0; v < n; ++v)
-            if (u != v && isfinite(graph[u][v])) {
-                g.adj[e] = v;
-                g.w[e] = graph[u][v];
-                e++;
-            }
-    }
-    return g;
-}
-
-static void freeCSR(CSR* g)
-{
-    free(g->start);
-    free(g->adj);
-    free(g->w);
-}
-
-// Binary min-heap of (distance, vertex) with lazy deletion
-typedef struct {
-    float d;
-    int v;
-} HeapItem;
-
-static void heapPush(HeapItem* h, int* size, float d, int v)
-{
-    int i = (*size)++;
-    while (i > 0) {
-        int p = (i - 1) / 2;
-        if (h[p].d <= d) break;
-        h[i] = h[p];
-        i = p;
-    }
-    h[i].d = d;
-    h[i].v = v;
-}
-
-static HeapItem heapPop(HeapItem* h, int* size)
-{
-    HeapItem top = h[0];
-    HeapItem last = h[--(*size)];
-    int i = 0;
-    while (1) {
-        int c = 2*i + 1;
-        if (c >= *size) break;
-        if (c + 1 < *size && h[c + 1].d < h[c].d) c++;
-        if (last.d <= h[c].d) break;
-        h[i] = h[c];
-        i = c;
-    }
-    h[i] = last;
-    return top;
-}
-
-// Single-source shortest paths from s into dist (heap needs room for m + 1 items)
-static void dijkstraRow(const CSR* g, int s, float* dist, HeapItem* heap)
-{
-    for (int v = 0; v < g->n; ++v) dist[v] = INFINITY;
-    dist[s] = 0;
-    int size = 0;
-    heapPush(heap, &size, 0, s);
-    while (size > 0) {
-        HeapItem it = heapPop(heap, &size);
-        if (it.d > dist[it.v]) continue;
-        for (int e = g->start[it.v]; e < g->start[it.v + 1]; ++e) {
-            int v = g->adj[e];
-            float nd = it.d + g->w[e];
-            if (nd < dist[v]) {
-                dist[v] = nd;
-                heapPush(heap, &size, nd, v);
-            }
-        }
-    }
-}
-
-/*
- * Checks the APSP matrix row by row against Dijkstra, so no n x n reference
- * matrix is needed. Returns the number of wrong rows.
- */
-static int checkWithDijkstra(const CSR* g, float** mat, int rows)
-{
-    int n = g->n;
-    float* dist = malloc(n * sizeof(float));
-    HeapItem* heap = malloc(((size_t)g->start[n] + 1) * sizeof(HeapItem));
-    int checked = (rows <= 0 || rows > n) ? n : rows;
-    int wrongRows = 0;
-
-    for (int r = 0; r < checked; ++r) {
-        int s = (checked == n) ? r : rand() % n;
-        dijkstraRow(g, s, dist, heap);
-        for (int d = 0; d < n; ++d) {
-            if (d == s) continue;
-            float a = mat[s][d];
-            float b = dist[d];
-            if (isfinite(a) != isfinite(b) || (isfinite(a) && fabs(a - b) >= 0.01)) {
-                wrongRows++;
-                break;
-            }
-        }
-    }
-
-    free(dist);
-    free(heap);
-    return wrongRows;
-}
-
-// CheckFP for RunAlgorithmTimed, ctx is the CSR graph
-static int snapCheck(float** mat, int n, void* ctx)
-{
-    return checkWithDijkstra((const CSR*)ctx, mat, SNAP_CHECK_ROWS);
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 
-// Runs all algorithms on every graph file in SNAP-graphs and checks the results with Dijkstra.
+// Runs all algorithms on every graph file in SNAP-graphs. The first algorithm (Tree) is the reference the others
+// are checked against, as in the synthetic tests; if it does not finish, the others are not checked.
 // Every run is limited to SNAP_INSTANCE_TIME seconds; a run that exceeds it gets the limit as its time.
 // The status column is ok, WRONG, TIMEOUT or CRASH (time -1).
 void Run_SNAP_Test(AlgorithmFP* algs, char** algNames)
@@ -486,17 +349,14 @@ void Run_SNAP_Test(AlgorithmFP* algs, char** algNames)
             printf("%s: N = %d\n===========\n", files[f], n);
 
             GraphData data = getGraphData(graph, n);
-            CSR csr = toCSR(graph, n);
 
+            int mStar = 0;
+            double* results = RunTestWithStatus(graph, n, algs, &mStar, SNAP_INSTANCE_TIME, status);
             for (int i = 0; i < algCount; ++i) {
-                int wrongRows = 0;
-                status[i] = RunAlgorithmTimed(graph, n, algs[i], SNAP_INSTANCE_TIME, &times[i],
-                                              snapCheck, &csr, NULL, &wrongRows);
-
+                times[i] = results[i];
                 printf("%-20s %8.3f s  %s\n", algNames[i], times[i], RunStatusName(status[i]));
-                if (status[i] == RUN_WRONG)
-                    printf("  %d rows differ from Dijkstra\n", wrongRows);
             }
+            free(results);
 
             csvFile = fopen(SNAP_CSV, "a");
             if (csvFile != NULL) {
@@ -509,7 +369,6 @@ void Run_SNAP_Test(AlgorithmFP* algs, char** algNames)
                 fclose(csvFile);
             }
 
-            freeCSR(&csr);
             freeGraphData(&data);
             freeGraph(graph, n);
         }

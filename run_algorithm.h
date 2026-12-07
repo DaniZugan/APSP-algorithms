@@ -74,6 +74,7 @@ float** RunAlgorithmReturnMatrix(float** graph, int n, double* time, AlgorithmFP
 int RunAlgorithm(float** graph, int n, double* time, AlgorithmFP alg, int checkOutput, float** reference);
 double* RunTest(float** graph, int n, AlgorithmFP* algs, int* mStar);
 double* RunTestWithLimit(float** graph, int n, AlgorithmFP* algs, int* mStar, double limit);
+double* RunTestWithStatus(float** graph, int n, AlgorithmFP* algs, int* mStar, double limit, RunStatus* status_out);
 double InstanceLimit(int n);
 double** ComputeAvg(double** results, int size, int totalRuns);
 int* graphHistogram(float**graph, int n, bool print);

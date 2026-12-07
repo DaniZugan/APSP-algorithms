@@ -835,11 +835,20 @@ static int pivotTree(const int p, const int t, const SCCResult Scc, float** W, i
 
 // W[s][d] = min(W[s][d], W[s][p] + W[p][d]) for d in the out-tree of p (built by pivotTree),
 // skipping subtrees whose root did not improve
+static void relaxTree(const int s, const int p, const float Wsp, const int c, float** W, int** last,
+                      const TreeBuffers* tb);
 static void relaxSource(const int s, const int p, const int c, float** W, int** last, const TreeBuffers* tb) {
     float Wsp = W[s][p];
     if (s == p || !isfinite_cust(Wsp))
         return;
+    relaxTree(s, p, Wsp, c, W, last, tb);
+}
 
+// W[s][d] = min(W[s][d], Wsp + W[p][d]) along the out-tree of p, where Wsp is the length of some path from s to p.
+// A subtree is skipped if its root does not improve: then Wsp + W[p][d'] = Wsp + W[p][d] + W[d][d'] is longer for
+// every d' below d as well.
+static void relaxTree(const int s, const int p, const float Wsp, const int c, float** W, int** last,
+                      const TreeBuffers* tb) {
     const float* Wp = tb->Wp;
     const int* dfs = tb->dfs;
     const int* skip = tb->skip;
@@ -1138,6 +1147,105 @@ static void tailsThenBridge(const int t, const SCCResult Scc, const Bridges B, f
             relaxViaPivot(k, t, Scc, W, last, tb);
 }
 
+static int reachList(const int p, const int compEnd, const SCCResult Scc, float** W, int* dst, float* Wp);
+
+// Relaxation over edges (Algorithm 1 in the paper) with the out-tree of Tree:
+//   W[x][d] = min(W[x][d], W[x][k] + w(k,h) + W[h][d]) for all sources x in C_t and edges (k,h) in Out(C_t).
+// Edges are grouped by head, so the out-tree of every head h is built once and walked for every source and every
+// tail of h; a subtree is skipped as soon as its root does not improve (relaxTree). The out-tree pays off only when
+// it is walked often, so heads with |C_t| * (number of tails) <= EDGE_MIN_WALKS scan their reach list instead.
+#ifndef EDGE_MIN_WALKS
+#define EDGE_MIN_WALKS 4
+#endif
+static void edgesTree(const int t, const SCCResult Scc, const Bridges B, float** W, float** graph, int** last,
+                      TreeBuffers* tb, const long long size) {
+    int *start, *inTails; // tails of head i are inTails[start[i] .. start[i+1])
+    groupByHead(t, B, tb->headIdx, &start, &inTails);
+
+    for (int i = 0; i < B.headCount[t]; ++i)
+    {
+        int h = B.heads[t][i];
+        const int endComp = Scc.component[h] + 1; // only components up to the one of h are reachable from h
+        const bool tree = size*(start[i + 1] - start[i]) > EDGE_MIN_WALKS;
+        int c;
+        if (tree)
+        {
+            constructOutTree(tb->outTrees, h, endComp, Scc, W, last);
+            c = buildDFS(tb->outTrees, h, &tb->ts, tb->dfs, tb->idfs, tb->skip);
+            for (int v = 0; v < c; ++v)
+                tb->Wp[v] = W[h][tb->dfs[v]];
+        }
+        else
+            c = reachList(h, endComp, Scc, W, tb->dfs, tb->Wp);
+        for (int j = start[i]; j < start[i + 1]; ++j)
+        {
+            int k = inTails[j];
+            float wkh = graph[k][h];
+            if (W[k][h] < wkh) // a shorter path from k to h exists, so this edge is on no shortest path
+                continue;
+            for (int x = Scc.firstInComponent[t]; x != -1; x = Scc.nextInComponent[x]) // sources
+            {
+                float a = W[x][k] + wkh;
+                if (!isfinite_cust(a) || a > W[x][h]) // W >= distance, so (k,h) is on no shortest path from x
+                    continue;
+                if (a < W[x][h])
+                {
+                    W[x][h] = a;
+                    last[x][h] = k;
+                }
+                if (tree)
+                {
+                    relaxTree(x, h, a, c, W, last, tb);
+                    continue;
+                }
+                float* Wx = W[x];
+                for (int v = 0; v < c; ++v)
+                {
+                    int d = tb->dfs[v];
+                    if (a + tb->Wp[v] < Wx[d])
+                    {
+                        Wx[d] = a + tb->Wp[v];
+                        last[x][d] = last[h][d];
+                    }
+                }
+            }
+        }
+    }
+    free(inTails);
+    free(start);
+}
+
+// Relaxation over edges for a component with a single vertex s. Then I_t = {s} and B[s][h] = w(s,h), so the two
+// steps and the relaxation over edges coincide, and an out-tree would be walked only once and cannot pay off.
+// Every head h relaxes all vertices reachable from it directly:
+//   W[s][d] = min(W[s][d], w(s,h) + W[h][d])
+static void singleEdges(const int t, const SCCResult Scc, const Bridges B, float** W, float** graph, int** last) {
+    const int s = Scc.firstInComponent[t];
+    float* Ws = W[s];
+    int* Ls = last[s];
+    for (int i = 0; i < B.tailOut[s]; ++i)
+    {
+        const int h = B.tailHead[s][i];
+        const float a = graph[s][h];
+        if (Ws[h] < a) // a shorter path from s to h exists, so this edge is on no shortest path
+            continue;
+        const float* Wh = W[h];
+        const int* Lh = last[h];
+        for (int comp = Scc.component[h]; comp >= 0; --comp) // only components up to the one of h are reachable
+        {
+            int d = Scc.firstInComponent[comp];
+            if (!isfinite_cust(Wh[d])) // a component is reachable from h entirely or not at all
+                continue;
+            for (; d != -1; d = Scc.nextInComponent[d])
+                if (a + Wh[d] < Ws[d])
+                {
+                    Ws[d] = a + Wh[d];
+                    Ls[d] = d == h ? s : Lh[d];
+                }
+        }
+    }
+}
+
 // Number of vertices in the components marked in bits
 static long long bitsSize(const uint64_t* bits, const int words, const long long* compSize) {
     long long size = 0;
@@ -1163,8 +1271,6 @@ static long long bitsSize(const uint64_t* bits, const int words, const long long
 // If graph is not NULL, relaxation over edges (Algorithm 1 in the paper) is a third choice with cost
 //   over edges:      |C_t|*|Out(C_t)|*R(C_t)
 // where R(C_t) is the number of vertices in C^(<t) reachable from C_t.
-static void edgesPlain(int t, SCCResult Scc, Bridges B, float** W, float** graph, int** last,
-                       int* dst, float* Wp, int* headIdx);
 // With alwaysTails every component goes tails -> bridge without comparing the costs (Vertex-SCC-reverse), with
 // hourglass its second step also prunes the sources.
 static float** AdaptiveBridgeTree(const SCCResult Scc, const Bridges B, float** W, float** graph, const int n,
@@ -1189,6 +1295,20 @@ static float** AdaptiveBridgeTree(const SCCResult Scc, const Bridges B, float** 
     {
         uint64_t* bitsT = reachBits + (size_t)t*words;
         long long size = compSize[t];
+
+        if (graph != NULL && size == 1) // single vertex: relaxation over edges without the cost model and out-trees
+        {
+            singleEdges(t, Scc, B, W, graph, last);
+            for (int i = 0; i < B.headCount[t]; ++i)
+            {
+                const uint64_t* bitsH = reachBits + (size_t)Scc.component[B.heads[t][i]]*words;
+                for (int w = 0; w < words; ++w)
+                    bitsT[w] |= bitsH[w];
+            }
+            bitsT[t / 64] |= (uint64_t)1 << (t % 64);
+            reachSize[t] = bitsSize(bitsT, words, compSize);
+            continue;
+        }
         long long out = 0, headsCost = 0, tailsCost = 0;
 
         for (int k = B.firstTail[t]; k != -1; k = B.nextTail[k])
@@ -1233,7 +1353,7 @@ static float** AdaptiveBridgeTree(const SCCResult Scc, const Bridges B, float** 
             if (alwaysHeads)
                 bridgeThenHeads(t, Scc, B, W, last, &tb, hourglass);
             else if (edgesCost >= 0 && edgesCost < headsCost && edgesCost < tailsCost)
-                edgesPlain(t, Scc, B, W, graph, last, tb.dfs, tb.Wp, tb.headIdx);
+                edgesTree(t, Scc, B, W, graph, last, &tb, size);
             // Bridge -> heads only if it is estimated at least 20% cheaper: the estimates ignore the pruning, which
             // helps tails -> bridge more (every head walks its out-tree once for all its tails). With hourglass, the
             // bridge step of bridge -> heads prunes the sources along in-trees of the tails
@@ -1431,48 +1551,6 @@ static void bridgeThenHeadsPlain(const int t, const SCCResult Scc, const Bridges
     }
 }
 
-// Relaxation over edges: W[x][d] = min(W[x][d], W[x][k] + w(k,h) + W[h][d]) for all sources x in C_t and edges (k,h)
-// in Out(C_t). Edges are grouped by head, so the destinations of every head are collected once.
-static void edgesPlain(const int t, const SCCResult Scc, const Bridges B, float** W, float** graph, int** last,
-                       int* dst, float* Wp, int* headIdx) {
-    int *start, *inTails; // tails of head i are inTails[start[i] .. start[i+1])
-    groupByHead(t, B, headIdx, &start, &inTails);
-
-    for (int i = 0; i < B.headCount[t]; ++i)
-    {
-        int h = B.heads[t][i];
-        int c = reachList(h, Scc.component[h] + 1, Scc, W, dst, Wp);
-        for (int j = start[i]; j < start[i + 1]; ++j)
-        {
-            int k = inTails[j];
-            float wkh = graph[k][h];
-            if (W[k][h] < wkh) // a shorter path from k to h exists, so this edge is on no shortest path
-                continue;
-            for (int x = Scc.firstInComponent[t]; x != -1; x = Scc.nextInComponent[x]) // sources
-            {
-                float* Wx = W[x];
-                float a = Wx[k] + wkh;
-                if (a < Wx[h])
-                {
-                    Wx[h] = a;
-                    last[x][h] = k;
-                }
-                for (int v = 0; v < c; ++v)
-                {
-                    int d = dst[v];
-                    if (a + Wp[v] < Wx[d])
-                    {
-                        Wx[d] = a + Wp[v];
-                        last[x][d] = last[h][d];
-                    }
-                }
-            }
-        }
-    }
-    free(inTails);
-    free(start);
-}
-
 // Swapped order without the out-tree: tails get distances to C^(<t) through their outgoing edges, then from all
 // sources via tails to every reachable destination
 static void tailsThenBridgePlain(const int t, const SCCResult Scc, const Bridges B, float** W, int** last,
@@ -1613,7 +1691,7 @@ static float** SCCvertexWith(float** graph, int n, const bool edgeOrVertex) {
 
     separatelyTree(W, n , SCCs, last); // solve APSP in each component with Tree
     if (edgeOrVertex)
-        AdaptiveBridgeTree(SCCs, B, W, graph, n, last, false); // APSP between the SCCs, cheapest of three per component
+        AdaptiveBridgeTree(SCCs, B, W, graph, n, last, false, true); // APSP between the SCCs, cheapest of three per component
     else
         PlainBridge(SCCs, B, W, n, last); // APSP between the SCCs
 
@@ -1629,7 +1707,8 @@ float** SCCvertexNoTree(float** graph, int n) {
     return SCCvertexWith(graph, n, false);
 }
 
-// SCCvertexAdaptive, but each component may also relax over edges if the estimate from the paper is the smallest
+// Hybrid: SCCvertexAdaptive (with Hourglass), but each component may also relax over edges (with the out-tree of
+// every head) if the estimate from the paper is the smallest
 float** SCCedgeOrVertex(float** graph, int n) {
     return SCCvertexWith(graph, n, true);
 }
