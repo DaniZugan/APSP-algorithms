@@ -4,6 +4,21 @@ bool isfinite_cust(float n) { /*return n < INFTY_CMP;*/return isfinite(n); }
 double drand() { return ((double)rand())/((double)RAND_MAX); }
 float frand() {	return (float)drand(); }
 
+const char* resultPath(const char* base) {
+    static char stamp[32] = "";
+    static char path[4][512];
+    static int next = 0;
+    if (!stamp[0]) {
+        time_t now = time(NULL);
+        strftime(stamp, sizeof stamp, "%Y-%m-%d_%H-%M", localtime(&now));
+    }
+    char* out = path[next++ % 4];
+    const char* dot = strrchr(base, '.');
+    int len = dot ? (int)(dot - base) : (int)strlen(base);
+    snprintf(out, sizeof path[0], "%.*s_%s%s", len, base, stamp, dot ? dot : "");
+    return out;
+}
+
 
 // Floyd-Warshall algorithm --------------------------------------------------------------------------------------------
 float** floydWarshall(float **graph, int n) {

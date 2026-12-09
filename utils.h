@@ -56,8 +56,9 @@ struct ArrayList {
     int size;
 };
 
-
-
+// "../results/Gnutella.csv" -> "../results/Gnutella_2026-12-09_10-53.csv": every run of the program writes new files
+// (the time is taken once per program run, so all tests of one run share it). Returns a static buffer.
+const char* resultPath(const char* base);
 
 #ifdef __cplusplus
 }

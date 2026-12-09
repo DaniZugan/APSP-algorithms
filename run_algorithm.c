@@ -1363,7 +1363,8 @@ void RunGnutellaTest(AlgorithmFP* algs, char** algNames)
 	printf("Gnutella test -> algorithm count: %d\n", algCount);
 
     double edgeFactors[] = {4, 5, 6, 8, 9, 24, 25, 30, 31};
-	char* output = "../results/Gnutella.csv";
+	const char* output = resultPath("../results/Gnutella.csv");
+	printf("Results -> %s\n", output);
 	FILE *csvFile = fopen(output, "w");
 	fprintf(csvFile, "algorithm, time, V, E, id, wccV, wccE, sccV, sccE\n");
 	fclose(csvFile);
@@ -1404,7 +1405,7 @@ void RunGnutellaTest(AlgorithmFP* algs, char** algNames)
             	//int SCCedges = countEdges(SCCgraph, largestSCCSize);
 				//printf("Writing to .csv");
             	//csvViz(run, results, algCount, algNames, edgeFactors[z], n, graphEdges, max, WCCedges, largestSCCSize, SCCedges);
-				getGraphDataAndWriteCsv(output, graph, n, run, results, algCount, algNames, &fileId, 0); // id from the file name (04.txt -> 4), readdir order is not sorted
+				getGraphDataAndWriteCsv((char*)output, graph, n, run, results, algCount, algNames, &fileId, 0); // id from the file name (04.txt -> 4), readdir order is not sorted
             	//free(histogram);
             	freeGraph(graf.matrix, graf.size);
             	//freeGraph(WCCgraph, max);

@@ -347,8 +347,9 @@ static void csv_SCCRow(const char* path, int run, double** results, int algCount
 // with equal all SCCs have the same size.
 static void runSCCTest(AlgorithmFP* algs, char** algNames, int star, int equal)
 {
-    const char* path = star ? "../results/starSCC_data.csv"
-                     : equal ? "../results/equalSizeSCC_data.csv" : "../results/randomSizeSCC_data.csv";
+    const char* path = resultPath(star ? "../results/starSCC_data.csv"
+                     : equal ? "../results/equalSizeSCC_data.csv" : "../results/randomSizeSCC_data.csv");
+    printf("Results -> %s\n", path);
     int algCount = 0;
     while (algs[algCount] != NULL) {
         algCount++;

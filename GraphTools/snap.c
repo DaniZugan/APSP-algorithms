@@ -311,7 +311,9 @@ void Run_SNAP_Test(AlgorithmFP* algs, char** algNames)
     printf("SNAP test -> algorithm count: %d, graph count: %d\n", algCount, fileCount);
 
     // Create the CSV header, overwriting previous results.
-    FILE* csvFile = fopen(SNAP_CSV, "w");
+    const char* snapCsv = resultPath(SNAP_CSV);
+    printf("Results -> %s\n", snapCsv);
+    FILE* csvFile = fopen(snapCsv, "w");
     if (csvFile == NULL) {
         perror("Cannot create SNAP_data.csv");
         return;
@@ -358,7 +360,7 @@ void Run_SNAP_Test(AlgorithmFP* algs, char** algNames)
             }
             free(results);
 
-            csvFile = fopen(SNAP_CSV, "a");
+            csvFile = fopen(snapCsv, "a");
             if (csvFile != NULL) {
                 fprintf(csvFile, "%s,", files[f]);
                 for (int i = 0; i < algCount; ++i)
