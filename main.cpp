@@ -17,15 +17,15 @@ using namespace std;
 
 // Fixed seed: every test starts from it (srand before each test), so it generates the same graphs and weights
 // on every run and regardless of which other tests are enabled
-#define SEED 1
+#define SEED 2
 
 int main() {
     printf("Seed: %d\n", SEED);
     // UniformPathsAlgorithm, HiddenPathsAlgorithm, floydWarshall, DijkstraAPSPc, FastHourglassHalf, Toro, SCCedge, SCCvertex, SCCvertexAdaptive, SCCvertexHourglass, SCCvertexBridgeHG
     // "Uniform", "Hidden", "FW", "Dijkstra", "Tree", "Toroslu", "SCCedge", "SCCvertex", "SCCadaptive", "Vertex-SCC-hourglass", "Vertex-SCC-bridgeHG"
     // RelaxCounter rc;
-    AlgorithmFP algs[] = {FastHourglassHalf, SCCedge, SCCvertexAdaptive, SCCvertexNoTree, SCCedgeOrVertex, DijkstraAPSPc, UniformPathsAlgorithm, HiddenPathsAlgorithm, floydWarshall, NULL}; // vedno dodaj null na koncu!
-    char* algNames[] = {"Tree", "Edge-SCC", "Vertex-SCC", "VertexNaive-SCC", "Adaptive-SCC", "Dijkstra", "Uniform", "Hidden", "FW", "NULL"};
+    AlgorithmFP algs[] = {FastHourglassHalf, SCCedge, SCCvertexNoTree, SCCedgeOrVertex, DijkstraAPSPc, UniformPathsAlgorithm, HiddenPathsAlgorithm, floydWarshall, NULL}; // vedno dodaj null na koncu!
+    char* algNames[] = {"Tree", "Edge-SCC", "VertexNaive-SCC", "Adaptive-SCC", "Dijkstra", "Uniform", "Hidden", "FW", "NULL"};
     // Star test compares the order of the two steps between SCCs: always (a) bridge -> heads vs always (b) tails -> bridge
     AlgorithmFP starAlgs[] = {FastHourglassHalf, SCCvertexBridge, SCCvertexReverse, SCCvertexAdaptive, NULL};
     char* starAlgNames[] = {"Tree", "Vertex-SCC-a", "Vertex-SCC-b", "Vertex-SCC", "NULL"};
