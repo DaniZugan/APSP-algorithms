@@ -4,16 +4,23 @@
 
 #include <math.h>
 #include <stdio.h>
+#ifndef _WIN32
+#include <sys/mman.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
 #define SNAP_FOLDER "../SNAP-graphs"
 #define SNAP_CSV "../results/SNAP_data.csv"
 
-// Graphs with more vertices are skipped: graph, W and last take ~12*n^2 bytes, plus 4*n^2 for the Tree reference (n = 20000 -> 6.4 GB,
-// n = 27770 (Cit-HepTh) -> 12.3 GB, which swaps on an 8 GB machine). Above ~46000 vertices n*n overflows
-// int in the SCC algorithms (InitAdjList), so the limit must stay below that.
+// Graphs with more vertices are skipped. Above ~46000 vertices n*n overflows int in the SCC algorithms (InitAdjList),
+// so the limit must stay below that. Memory: the test process keeps only the graph (4*n^2 bytes) and SNAP_CHECK_ROWS
+// rows of the reference; a child needs about 8*n^2 more (output + last), Cit-HepTh (n = 27770): ~3.1 GB per matrix.
 #define SNAP_MAX_NODES 46000
+
+// Number of rows of the Tree output the other algorithms are checked against. A full n x n reference would need
+// another 4*n^2 bytes in the test process, which does not fit for Cit-HepTh on 16 GB.
+#define SNAP_CHECK_ROWS 100
 
 // 1: bitcoin graphs (file name contains "bitcoin") use their trust ratings as weights,
 // rating -10 -> weight 1, rating 10 -> weight 0, linear in between. 0: random weights as for the other graphs.
@@ -287,10 +294,105 @@ static Graf ReadSnapGraph(const char* filename, int maxNodes, int* skippedNodes)
     return graf;
 }
 
+// Check on sampled rows ------------------------------------------------------------------------------------------------
+
+// Rows rows[0..count-1] of the reference output, row-major in ref (count x n)
+typedef struct {
+    const int* rows;
+    int count;
+    float* ref;
+} RowSample;
+
+// Buffer the child can write and the parent can read (shared mapping; on Windows the check runs in this process)
+static float* createSharedFloats(size_t count)
+{
+#ifndef _WIN32
+    void* p = mmap(NULL, count * sizeof(float), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    return (p == MAP_FAILED) ? NULL : (float*)p;
+#else
+    return (float*)malloc(count * sizeof(float));
+#endif
+}
+
+static void freeSharedFloats(float* p, size_t count)
+{
+    if (p == NULL) return;
+#ifndef _WIN32
+    munmap(p, count * sizeof(float));
+#else
+    free(p);
+#endif
+}
+
+// Runs in the child of the reference algorithm: copies the sampled rows of its output into the shared buffer
+static int storeSampleRows(float** mat, int n, void* ctx)
+{
+    RowSample* s = (RowSample*)ctx;
+    for (int r = 0; r < s->count; r++)
+        memcpy(s->ref + (size_t)r * n, mat[s->rows[r]], (size_t)n * sizeof(float));
+    return 0;
+}
+
+// Compares the sampled rows of an output with the reference rows, prints the first few differences
+static int compareSampleRows(float** mat, int n, void* ctx)
+{
+    RowSample* s = (RowSample*)ctx;
+    int diffs = 0;
+    for (int r = 0; r < s->count; r++) {
+        int i = s->rows[r];
+        const float* ref = s->ref + (size_t)r * n;
+        for (int j = 0; j < n; j++) {
+            if (i == j) continue;
+            if (fabs(mat[i][j] - ref[j]) >= 0.01) {
+                if (diffs < 10)
+                    printf("Diff [%d][%d]: %f %f \n", i, j, mat[i][j], ref[j]);
+                diffs++;
+            }
+        }
+    }
+    return diffs;
+}
+
+// Runs all algorithms on one graph with the SNAP_INSTANCE_TIME limit. The first algorithm (Tree) is the reference:
+// it computes the whole matrix in its child, but only SNAP_CHECK_ROWS evenly spaced rows are kept and the other
+// algorithms are checked on these rows. If the reference does not finish, the others are timed but not checked.
+static void runSnapInstance(float** graph, int n, AlgorithmFP* algs, int algCount, double* times, RunStatus* status)
+{
+    int count = n < SNAP_CHECK_ROWS ? n : SNAP_CHECK_ROWS;
+    int* rows = malloc(count * sizeof(int));
+    for (int r = 0; r < count; r++)
+        rows[r] = (int)((long)r * n / count);
+    RowSample sample = {rows, count, createSharedFloats((size_t)count * n)};
+
+    int errors = 0;
+    status[0] = RUN_CRASH;
+    times[0] = -1;
+    if (sample.ref != NULL)
+        status[0] = RunAlgorithmTimed(graph, n, algs[0], SNAP_INSTANCE_TIME, &times[0],
+                                      storeSampleRows, &sample, NULL, &errors);
+    else
+        printf("Cannot allocate the reference rows\n");
+    int checked = (status[0] == RUN_OK);
+    if (!checked)
+        printf("Algorithm 0 (reference): %s, other algorithms are not checked\n", RunStatusName(status[0]));
+
+    for (int i = 1; i < algCount; i++) {
+        status[i] = RunAlgorithmTimed(graph, n, algs[i], SNAP_INSTANCE_TIME, &times[i],
+                                      checked ? compareSampleRows : NULL, &sample, NULL, &errors);
+        if (status[i] == RUN_WRONG)
+            printf("Algorithm %d: WRONG, %d entries in %d checked rows differ from the reference\n", i, errors, count);
+        else if (status[i] != RUN_OK)
+            printf("Algorithm %d: %s\n", i, RunStatusName(status[i]));
+    }
+
+    freeSharedFloats(sample.ref, (size_t)count * n);
+    free(rows);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 // Runs all algorithms on every graph file in SNAP-graphs. The first algorithm (Tree) is the reference the others
-// are checked against, as in the synthetic tests; if it does not finish, the others are not checked.
+// are checked against on SNAP_CHECK_ROWS rows (see runSnapInstance); if it does not finish, the others are not checked.
 // Every run is limited to SNAP_INSTANCE_TIME seconds; a run that exceeds it gets the limit as its time.
 // The status column is ok, WRONG, TIMEOUT or CRASH (time -1).
 void Run_SNAP_Test(AlgorithmFP* algs, char** algNames)
@@ -352,13 +454,10 @@ void Run_SNAP_Test(AlgorithmFP* algs, char** algNames)
 
             GraphData data = getGraphData(graph, n);
 
-            int mStar = 0;
-            double* results = RunTestWithStatus(graph, n, algs, &mStar, SNAP_INSTANCE_TIME, status);
+            runSnapInstance(graph, n, algs, algCount, times, status);
             for (int i = 0; i < algCount; ++i) {
-                times[i] = results[i];
                 printf("%-20s %8.3f s  %s\n", algNames[i], times[i], RunStatusName(status[i]));
             }
-            free(results);
 
             csvFile = fopen(snapCsv, "a");
             if (csvFile != NULL) {

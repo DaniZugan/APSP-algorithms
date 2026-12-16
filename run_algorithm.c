@@ -187,6 +187,14 @@ RunStatus RunAlgorithmTimed(float** graph, int n, AlgorithmFP alg, double limit,
 
 	if (pid == 0) { // child
 		close(fd[0]);
+#ifdef __linux__
+		// When memory runs out, the OOM killer should kill this child (reported as CRASH), not the test process.
+		FILE* oom = fopen("/proc/self/oom_score_adj", "w");
+		if (oom != NULL) {
+			fputs("1000", oom);
+			fclose(oom);
+		}
+#endif
 		double t[2] = {0, 0};
 		SCCStepTime = -1;
 		float** mat = RunAlgorithmReturnMatrix(graph, n, &t[0], alg);
