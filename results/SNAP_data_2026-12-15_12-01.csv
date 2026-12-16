@@ -1,0 +1,1 @@
+graph,Tree,Edge-SCC,VertexNaive-SCC,Adaptive-SCC,Dijkstra,Uniform,Hidden,FW,Tree status,Edge-SCC status,VertexNaive-SCC status,Adaptive-SCC status,Dijkstra status,Uniform status,Hidden status,FW status,N,E,density(%),outgoingEdges,tails,heads,wccCount,largestWCCVertices,largestWCCEdges,sccCount,largestSCCVertices,largestSCCEdges
