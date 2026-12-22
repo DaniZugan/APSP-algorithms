@@ -12,7 +12,7 @@ Every point is the geometric mean of the running time over the instances with th
 (all runs). A timeout counts as the time limit (dashed line), so a point on the line is a lower bound.
 FW, HiddenPaths and UniformPaths are left out: they are 3.5-5x slower than Tree and mostly time out.
 """
-import csv, math, os
+import csv, glob, math, os
 from collections import defaultdict
 
 import matplotlib
@@ -21,13 +21,20 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CSV = os.path.join(HERE, "..", "equalSizeSCC_data.csv")
+
+
+def latest(prefix):
+    """Newest timestamped result file results/<prefix>_YYYY-MM-DD_HH-MM.csv (falls back to <prefix>.csv)."""
+    files = sorted(glob.glob(os.path.join(HERE, "..", prefix + "_20*.csv")))
+    return files[-1] if files else os.path.join(HERE, "..", prefix + ".csv")
+
+
+CSV = latest("equalSizeSCC_data")
 
 # (CSV column, name in the paper, colour, marker); Tree is the reference and gets a neutral ink colour
 ALGS = [("Tree", "Tree", "#00875a", "o"),
         ("Edge-SCC", "Edge", "#2b2b2b", "s"),
         ("VertexNaive-SCC", "TwoStep", "#d9a400", "v"),
-        ("Vertex-SCC", "TwoStep-T", "#1c5cab", "D"),
         ("Adaptive-SCC", "Hybrid", "#d4461a", "^"),
         ("Dijkstra", "Dijkstra", "#a8327f", "P")]
 POUT = [0.001, 0.01, 0.5, 1.0]
@@ -78,11 +85,8 @@ def draw_row(axes, n, times, ks, show_x):
         ax.axhline(lim, color=INK, lw=0.8, ls=(0, (3, 2)), zorder=1)
         for col, name, color, marker in ALGS:
             y = [geomean(times[(col, kc, p)]) for p in POUT]
-            # Hybrid almost coincides with TwoStep-T, so it is dashed and drawn on top of it
-            hyb = name == "Hybrid"
-            ax.plot(x, y, color=color, lw=1.1 if hyb else 1.4, ls=(0, (3, 1.5)) if hyb else "-", marker=marker,
-                    ms=3.4 if hyb else 4.0, mec="white", mew=0.5, label=name,
-                    zorder={"Hybrid": 4, "TwoStep-T": 3}.get(name, 2))
+            ax.plot(x, y, color=color, lw=1.4, marker=marker, ms=4.0, mec="white", mew=0.5, label=name,
+                    zorder=3 if name == "Hybrid" else 2)
         ax.set_yscale("log")
         ax.set_xticks(x)
         ax.set_xticklabels(POUT_LABELS, fontsize=5.5)
@@ -113,6 +117,7 @@ def setup_style():
 
 def main():
     setup_style()
+    print("data:", CSV)
     draw_figure(False, os.path.join(HERE, "figures", "equal_lines_pcomp1.pdf"))
     draw_figure(True, os.path.join(HERE, "figures", "equal_lines_pcomp2k.pdf"))
 

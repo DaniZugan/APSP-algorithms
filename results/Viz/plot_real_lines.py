@@ -18,7 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
-from plot_equal_lines import ALGS, INK, GRID, setup_style
+from plot_equal_lines import ALGS, INK, GRID, setup_style, latest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIMIT = 180.0
@@ -33,7 +33,7 @@ def mean(xs):
 
 def load_gnutella():
     times, ns = defaultdict(list), {}
-    with open(os.path.join(HERE, "..", "Gnutella.csv")) as f:
+    with open(latest("Gnutella")) as f:
         for r in csv.DictReader(f, skipinitialspace=True):
             g = "G%02d" % int(float(r["id"]))
             ns[g] = int(r["V"])
@@ -45,7 +45,7 @@ def load_gnutella():
 
 def load_snap():
     times, ns = defaultdict(list), {}
-    with open(os.path.join(HERE, "..", "SNAP_data.csv")) as f:
+    with open(latest("SNAP_data")) as f:
         for r in csv.DictReader(f, skipinitialspace=True):
             g = SNAP_NAMES.get(r["graph"], r["graph"])
             ns[g] = int(r["N"])
