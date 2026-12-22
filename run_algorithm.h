@@ -46,7 +46,7 @@ typedef float**(*AlgorithmFP)(float **, int);
 // Limit for the Gnutella test (larger graphs, only 8 instances).
 #define GNUTELLA_INSTANCE_TIME 180.0
 // Limit for the SNAP test (real graphs up to SNAP_MAX_NODES vertices).
-#define SNAP_INSTANCE_TIME 3600.0 // temporary: cit-HepTh with a longer limit (was 180)
+#define SNAP_INSTANCE_TIME 500.0 // temporary: cit-HepTh with a longer limit (was 180)
 
 typedef enum {
     RUN_OK = 0,      // finished, output correct (or not checked)
