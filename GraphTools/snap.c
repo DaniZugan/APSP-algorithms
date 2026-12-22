@@ -10,8 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SNAP_FOLDER "../SNAP-graphs"
-#define SNAP_CSV "../results/SNAP_data.csv"
+#define SNAP_FOLDER "../SNAP-citHepTh" // temporary: only cit-HepTh with a longer limit
+#define SNAP_CSV "../results/SNAP_citHepTh_data.csv"
 
 // Graphs with more vertices are skipped. Above ~46000 vertices n*n overflows int in the SCC algorithms (InitAdjList),
 // so the limit must stay below that. Memory: the test process keeps only the graph (4*n^2 bytes) and SNAP_CHECK_ROWS
