@@ -1,0 +1,3 @@
+graph,Tree,Edge-SCC,VertexNaive-SCC,Adaptive-SCC,Dijkstra,Tree status,Edge-SCC status,VertexNaive-SCC status,Adaptive-SCC status,Dijkstra status,N,E,density(%),outgoingEdges,tails,heads,wccCount,largestWCCVertices,largestWCCEdges,sccCount,largestSCCVertices,largestSCCEdges
+Cit-HepTh.txt,129.639,500.000,216.477,118.613,159.852,ok,TIMEOUT,ok,ok,ok,27770,352768,0.0,235855,24133,178400,9,27400,352504,20086,7464,116252
+Cit-HepTh.txt,124.551,500.000,200.673,131.913,167.672,ok,TIMEOUT,ok,ok,ok,27770,352768,0.0,235855,24133,178400,9,27400,352504,20086,7464,116252
